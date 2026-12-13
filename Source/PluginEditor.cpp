@@ -1,4 +1,7 @@
 #include "PluginEditor.h"
+#include "SwellLang.h"
+
+using swell::tr;
 #include "BinaryData.h"
 #include "VintageUI.h"
 
@@ -191,7 +194,7 @@ void EqDisplay::paint(juce::Graphics& g) {
     g.setColour(ink.withAlpha(.07f)); g.fillPath(fill);
     g.setColour(ink.withAlpha(.15f)); g.strokePath(curve, juce::PathStrokeType(6));
     g.setColour(ink); g.strokePath(curve, juce::PathStrokeType(2));
-    static const char* names[4] { "LOW", "MID 1", "MID 2", "HIGH" };
+    static const juce::StringArray names = tr({ { "LOW", "LOW", "GRAVES" }, { "MID 1", "MID 1", "MEDIOS 1" }, { "MID 2", "MID 2", "MEDIOS 2" }, { "HIGH", "HIGH", "AGUDOS" } });
     for (int b = 0; b < 4; ++b) {
         float x = xOf(params.eqFreq[(size_t) b]), y = yOf(params.eqGain[(size_t) b]);
         g.setColour(juce::Colours::black.withAlpha(.6f)); g.fillEllipse(x - 7, y - 6, 14, 14);
@@ -230,24 +233,24 @@ void EqDisplay::mouseDoubleClick(const juce::MouseEvent& e) { int b = bandAt(e.p
 Panel::Panel(ReverbProcessor& p) : proc(p), eq(p) {
     setLookAndFeel(&look);
 
-    auto knob = [&](std::vector<std::unique_ptr<Knob>>& list, const char* id, const char* name, std::function<juce::String(float)> f, bool small) {
+    auto knob = [&](std::vector<std::unique_ptr<Knob>>& list, const char* id, const juce::String& name, std::function<juce::String(float)> f, bool small) {
         list.push_back(std::make_unique<Knob>(p, id, name, std::move(f), small));
         addAndMakeVisible(*list.back());
     };
-    knob(mainKnobs, "decay", "Decay Time", [](float v) { return fixed(v, 2) + " sec"; }, false);
-    knob(mainKnobs, "mix", "Mix", mixText, false);
-    knob(mainKnobs, "gain", "Gain", [](float v) { return fixed(v, 1) + " dB"; }, true);
-    knob(advKnobs, "pattern", "Pattern", [](float v) { return "Set " + juce::String(juce::roundToInt(v)); }, true);
-    knob(advKnobs, "predelay", "Time", [](float v) { return juce::String(juce::roundToInt(v)) + " ms"; }, true);
-    knob(advKnobs, "delayTime", "Time", [](float v) { return juce::String(juce::roundToInt(v)) + " ms"; }, true);
-    knob(advKnobs, "delayLevel", "Level", [](float v) { return v < .05f ? juce::String("Off") : juce::String(juce::roundToInt(v)) + " %"; }, true);
-    knob(advKnobs, "rollRef", "Reflections", hz, true);
+    knob(mainKnobs, "decay", tr("Decay Time", "Decay Time", "Tiempo de decay"), [](float v) { return fixed(v, 2) + " sec"; }, false);
+    knob(mainKnobs, "mix", tr("Mix", "Mix", "Mezcla"), mixText, false);
+    knob(mainKnobs, "gain", tr("Gain", "Gain", "Ganancia"), [](float v) { return fixed(v, 1) + " dB"; }, true);
+    knob(advKnobs, "pattern", tr("Pattern", "Pattern", "Patrón"), [](float v) { return "Set " + juce::String(juce::roundToInt(v)); }, true);
+    knob(advKnobs, "predelay", tr("Time", "Time", "Tiempo"), [](float v) { return juce::String(juce::roundToInt(v)) + " ms"; }, true);
+    knob(advKnobs, "delayTime", tr("Time", "Time", "Tiempo"), [](float v) { return juce::String(juce::roundToInt(v)) + " ms"; }, true);
+    knob(advKnobs, "delayLevel", tr("Level", "Level", "Nivel"), [](float v) { return v < .05f ? juce::String("Off") : juce::String(juce::roundToInt(v)) + " %"; }, true);
+    knob(advKnobs, "rollRef", tr("Reflections", "Reflections", "Reflexiones"), hz, true);
     knob(advKnobs, "rollRev", "Reverb", hz, true);
-    knob(advKnobs, "lowFreq", "Low Freq", hz, true);
-    knob(advKnobs, "lowMul", "Multiplier", [](float v) { return fixed(v, 2) + "x"; }, true);
-    knob(advKnobs, "highFreq", "High Freq", hz, true);
-    knob(advKnobs, "highMul", "Multiplier", [](float v) { return fixed(v, 2) + "x"; }, true);
-    vlf = std::make_unique<HSlider>(p, "vlf", "VERY LOW FREQ REVERB", [](float v) { return fixed(v, 1) + " dB"; });
+    knob(advKnobs, "lowFreq", tr("Low Freq", "Low Freq", "Frec. graves"), hz, true);
+    knob(advKnobs, "lowMul", tr("Multiplier", "Multiplier", "Multiplicador"), [](float v) { return fixed(v, 2) + "x"; }, true);
+    knob(advKnobs, "highFreq", tr("High Freq", "High Freq", "Frec. agudos"), hz, true);
+    knob(advKnobs, "highMul", tr("Multiplier", "Multiplier", "Multiplicador"), [](float v) { return fixed(v, 2) + "x"; }, true);
+    vlf = std::make_unique<HSlider>(p, "vlf", tr("VERY LOW FREQ REVERB", "VERY LOW FREQ REVERB", "REVERB GRAVES (VLF)"), [](float v) { return fixed(v, 1) + " dB"; });
     earlyLate = std::make_unique<HSlider>(p, "earlyLate", "EARLY / LATE", [](float v) {
         if (v > .985f) return juce::String("Max Late");
         if (v < .015f) return juce::String("Max Early");
@@ -258,12 +261,18 @@ Panel::Panel(ReverbProcessor& p) : proc(p), eq(p) {
     addChildComponent(eq);
     categoryBox.onPrev = [this] { stepCategory(-1); }; categoryBox.onNext = [this] { stepCategory(1); }; categoryBox.onMenu = [this] { categoryMenu(); };
     programBox.onPrev = [this] { stepProgram(-1); }; programBox.onNext = [this] { stepProgram(1); }; programBox.onMenu = [this] { programMenu(); };
-    advTab.name = "ADVANCED CONTROLS"; eqTab.name = "MASTER EQUALISER";
+    advTab.name = tr("ADVANCED CONTROLS", "ADVANCED CONTROLS", "CONTROLES AVANZADOS");
+    eqTab.name = tr("MASTER EQUALISER", "MASTER EQUALISER", "ECUALIZADOR MASTER");
     advTab.onClick = [this] { showTab(false); }; eqTab.onClick = [this] { showTab(true); };
     save.onClick = [this] { savePreset(); }; folder.onClick = [this] { folderMenu(); }; settings.onClick = [this] { settingsMenu(); };
     help.onClick = [] {
         juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::NoIcon, "Swell Reverb",
-            "Vintage Reverb - version 0.2.1\nSwell Audio, by @sevyondatracks\n\nDouble-clic sur un bouton : valeur par defaut.\nShift + glisser : reglage fin.\nLes presets ne touchent jamais au Mix ni au Gain.");
+            tr("Vintage Reverb - version " JucePlugin_VersionString "\nSwell Audio, by @sevyondatracks\n\n"
+               "Double-click a knob: default value.\nShift + drag: fine adjustment.\nPresets never change the Mix or the Gain.",
+               "Vintage Reverb - version " JucePlugin_VersionString "\nSwell Audio, by @sevyondatracks\n\n"
+               "Double-clic sur un bouton : valeur par défaut.\nShift + glisser : réglage fin.\nLes presets ne touchent jamais au Mix ni au Gain.",
+               "Vintage Reverb - versión " JucePlugin_VersionString "\nSwell Audio, por @sevyondatracks\n\n"
+               "Doble clic en una perilla: valor por defecto.\nShift + arrastrar: ajuste fino.\nLos presets nunca cambian el Mix ni la ganancia."));
     };
     showTab(false);
     refreshNames();
@@ -318,7 +327,7 @@ void Panel::refreshNames() {
     juce::String cat = categories[(size_t) categoryOf(prog)];
     juce::String name = proc.userPresetName.isNotEmpty() ? proc.userPresetName
                                                           : juce::String(positionInCategory(prog) + 1).paddedLeft('0', 2) + " " + programs[(size_t) prog].name;
-    if (proc.userPresetName.isNotEmpty()) cat = "User";
+    if (proc.userPresetName.isNotEmpty()) cat = tr("User", "User", "Usuario");
     if (cat != categoryBox.label) { categoryBox.label = cat; categoryBox.repaint(); }
     if (name != programBox.label) { programBox.label = name; programBox.repaint(); }
 }
@@ -356,7 +365,8 @@ void Panel::programMenu() {
 }
 void Panel::savePreset() {
     auto folderPath = ReverbProcessor::userPresetFolder(); folderPath.createDirectory();
-    chooser = std::make_unique<juce::FileChooser>("Enregistrer le preset", folderPath.getChildFile("Mon preset.swellverb"), "*.swellverb");
+    chooser = std::make_unique<juce::FileChooser>(tr("Save preset", "Enregistrer le preset", "Guardar preset"),
+                                                  folderPath.getChildFile(tr("My preset", "Mon preset", "Mi preset") + ".swellverb"), "*.swellverb");
     chooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting, [this](const juce::FileChooser& fc) {
         auto f = fc.getResult();
         if (f == juce::File()) return;
@@ -368,16 +378,16 @@ void Panel::folderMenu() {
     auto files = dir.findChildFiles(juce::File::findFiles, false, "*.swellverb");
     files.sort();
     juce::PopupMenu m; m.setLookAndFeel(&look);
-    m.addSectionHeader("Mes presets");
-    if (files.isEmpty()) m.addItem(-1, "(aucun preset enregistre)", false);
+    m.addSectionHeader(tr("My presets", "Mes presets", "Mis presets"));
+    if (files.isEmpty()) m.addItem(-1, tr("(no saved presets)", "(aucun preset enregistré)", "(ningún preset guardado)"), false);
     for (int i = 0; i < files.size(); ++i) m.addItem(i + 1, files[i].getFileNameWithoutExtension(), true, files[i].getFileNameWithoutExtension() == proc.userPresetName);
     m.addSeparator();
-    m.addItem(1000, "Charger un fichier...");
-    m.addItem(1001, "Ouvrir le dossier des presets");
+    m.addItem(1000, tr("Load a file...", "Charger un fichier...", "Cargar un archivo..."));
+    m.addItem(1001, tr("Open presets folder", "Ouvrir le dossier des presets", "Abrir la carpeta de presets"));
     m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&folder), [this, files, dir](int r) {
         if (r > 0 && r <= files.size()) { proc.loadUserPreset(files[r - 1]); refreshNames(); }
         else if (r == 1000) {
-            chooser = std::make_unique<juce::FileChooser>("Charger un preset", dir, "*.swellverb");
+            chooser = std::make_unique<juce::FileChooser>(tr("Load a preset", "Charger un preset", "Cargar un preset"), dir, "*.swellverb");
             chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this](const juce::FileChooser& fc) {
                 if (fc.getResult().existsAsFile()) { proc.loadUserPreset(fc.getResult()); refreshNames(); }
             });
@@ -386,7 +396,7 @@ void Panel::folderMenu() {
 }
 void Panel::settingsMenu() {
     juce::PopupMenu m; m.setLookAndFeel(&look);
-    m.addSectionHeader("Taille de l'interface");
+    m.addSectionHeader(tr("Interface size", "Taille de l'interface", "Tamaño de la interfaz"));
     const float sizes[4] { .75f, 1.f, 1.25f, 1.5f };
     for (int i = 0; i < 4; ++i) m.addItem(i + 1, juce::String(juce::roundToInt(sizes[i] * 100)) + " %");
     m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&settings), [this, sizes](int r) { if (r > 0 && onScale) onScale(sizes[r - 1]); });

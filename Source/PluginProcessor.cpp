@@ -1,10 +1,13 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "SwellLang.h"
+
+using swell::tr;
 
 namespace {
 using Range = juce::NormalisableRange<float>;
 Range skewed(float lo, float hi, float centre) { Range r(lo, hi); r.setSkewForCentre(centre); return r; }
-void addFloat(juce::AudioProcessorValueTreeState::ParameterLayout& l, const char* id, const char* name, Range r, float def, const char* unit = "") {
+void addFloat(juce::AudioProcessorValueTreeState::ParameterLayout& l, const char* id, const juce::String& name, Range r, float def, const char* unit = "") {
     l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID { id, 1 }, name, r, def, juce::AudioParameterFloatAttributes().withLabel(unit)));
 }
 const char* eqF[4] { "eqLowFreq", "eqMid1Freq", "eqMid2Freq", "eqHighFreq" };
@@ -24,30 +27,31 @@ juce::AudioProcessorValueTreeState::ParameterLayout ReverbProcessor::layout() {
     juce::AudioProcessorValueTreeState::ParameterLayout l;
     juce::StringArray names;
     for (int i = 0; i < programCount; ++i) names.add(programName(i));
-    l.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID { "program", 1 }, "Program", names, 0));
+    l.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID { "program", 1 }, tr("Program", "Program", "Programa"), names, 0));
     const auto& p = programs[0];
-    addFloat(l, "decay", "Decay Time", skewed(.1f, 30, 2.5f), p.decay, "s");
-    addFloat(l, "mix", "Mix", Range(0, 100, .1f), 35, "%");
-    addFloat(l, "gain", "Gain", Range(-18, 18, .1f), 0, "dB");
-    addFloat(l, "vlf", "Very Low Freq Reverb", Range(-24, 6, .1f), p.vlf, "dB");
-    addFloat(l, "earlyLate", "Early / Late", Range(0, 1, .001f), p.earlyLate);
-    l.add(std::make_unique<juce::AudioParameterInt>(juce::ParameterID { "pattern", 1 }, "Reflections Pattern", 1, 40, p.pattern));
-    addFloat(l, "predelay", "Pre-Delay", skewed(0, 500, 60), p.predelay, "ms");
-    addFloat(l, "delayTime", "Delay Time", skewed(0, 1000, 150), 100, "ms");
-    addFloat(l, "delayLevel", "Delay Level", Range(0, 100, .1f), 0, "%");
-    addFloat(l, "rollRef", "Roll-off Reflections", skewed(1000, 20000, 6000), p.rollRef, "Hz");
-    addFloat(l, "rollRev", "Roll-off Reverb", skewed(1000, 20000, 6000), p.rollRev, "Hz");
-    addFloat(l, "lowFreq", "Low Freq", skewed(50, 2000, 400), p.lowFreq, "Hz");
-    addFloat(l, "lowMul", "Low Multiplier", skewed(.25f, 4, 1), p.lowMul, "x");
-    addFloat(l, "highFreq", "High Freq", skewed(1000, 16000, 4500), p.highFreq, "Hz");
-    addFloat(l, "highMul", "High Multiplier", skewed(.1f, 2, .7f), p.highMul, "x");
+    addFloat(l, "decay", tr("Decay Time", "Decay Time", "Tiempo de decay"), skewed(.1f, 30, 2.5f), p.decay, "s");
+    addFloat(l, "mix", tr("Mix", "Mix", "Mezcla"), Range(0, 100, .1f), 35, "%");
+    addFloat(l, "gain", tr("Gain", "Gain", "Ganancia"), Range(-18, 18, .1f), 0, "dB");
+    addFloat(l, "vlf", tr("Very Low Freq Reverb", "Very Low Freq Reverb", "Reverb de muy baja frecuencia"), Range(-24, 6, .1f), p.vlf, "dB");
+    addFloat(l, "earlyLate", tr("Early / Late", "Early / Late", "Early / Late"), Range(0, 1, .001f), p.earlyLate);
+    l.add(std::make_unique<juce::AudioParameterInt>(juce::ParameterID { "pattern", 1 }, tr("Reflections Pattern", "Reflections Pattern", "Patrón de reflexiones"), 1, 40, p.pattern));
+    addFloat(l, "predelay", tr("Pre-Delay", "Pre-Delay", "Pre-delay"), skewed(0, 500, 60), p.predelay, "ms");
+    addFloat(l, "delayTime", tr("Delay Time", "Delay Time", "Tiempo de delay"), skewed(0, 1000, 150), 100, "ms");
+    addFloat(l, "delayLevel", tr("Delay Level", "Delay Level", "Nivel de delay"), Range(0, 100, .1f), 0, "%");
+    addFloat(l, "rollRef", tr("Roll-off Reflections", "Roll-off Reflections", "Roll-off reflexiones"), skewed(1000, 20000, 6000), p.rollRef, "Hz");
+    addFloat(l, "rollRev", tr("Roll-off Reverb", "Roll-off Reverb", "Roll-off reverb"), skewed(1000, 20000, 6000), p.rollRev, "Hz");
+    addFloat(l, "lowFreq", tr("Low Freq", "Low Freq", "Frecuencia grave"), skewed(50, 2000, 400), p.lowFreq, "Hz");
+    addFloat(l, "lowMul", tr("Low Multiplier", "Low Multiplier", "Multiplicador graves"), skewed(.25f, 4, 1), p.lowMul, "x");
+    addFloat(l, "highFreq", tr("High Freq", "High Freq", "Frecuencia aguda"), skewed(1000, 16000, 4500), p.highFreq, "Hz");
+    addFloat(l, "highMul", tr("High Multiplier", "High Multiplier", "Multiplicador agudos"), skewed(.1f, 2, .7f), p.highMul, "x");
     const float eqDef[4] { 100, 400, 2500, 9000 };
     const Range eqRange[4] { skewed(20, 1000, 120), skewed(80, 5000, 500), skewed(300, 12000, 2500), skewed(1500, 20000, 8000) };
     for (int b = 0; b < 4; ++b) {
-        addFloat(l, eqF[b], b == 0 ? "EQ Low Freq" : b == 1 ? "EQ Mid 1 Freq" : b == 2 ? "EQ Mid 2 Freq" : "EQ High Freq", eqRange[b], eqDef[b], "Hz");
-        addFloat(l, eqG[b], b == 0 ? "EQ Low Gain" : b == 1 ? "EQ Mid 1 Gain" : b == 2 ? "EQ Mid 2 Gain" : "EQ High Gain", Range(-15, 15, .1f), 0, "dB");
+        static const juce::StringArray band = tr({ { "Low", "Low", "Graves" }, { "Mid 1", "Mid 1", "Medios 1" }, { "Mid 2", "Mid 2", "Medios 2" }, { "High", "High", "Agudos" } });
+        addFloat(l, eqF[b], "EQ " + band[b] + tr(" Freq", " Freq", " frec."), eqRange[b], eqDef[b], "Hz");
+        addFloat(l, eqG[b], "EQ " + band[b] + tr(" Gain", " Gain", " ganancia"), Range(-15, 15, .1f), 0, "dB");
     }
-    l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { "bypass", 1 }, "Bypass", false));
+    l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { "bypass", 1 }, tr("Bypass", "Bypass", "Bypass"), false));
     return l;
 }
 
