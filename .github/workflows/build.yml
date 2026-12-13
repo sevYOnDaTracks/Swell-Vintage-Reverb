@@ -25,13 +25,12 @@ jobs:
           cd build/SwellReverb_artefacts/Release
           ditto -c -k --keepParent VST3 ../../../package/Swell-Reverb-macOS-VST3.zip
           ditto -c -k --keepParent AU ../../../package/Swell-Reverb-macOS-AU.zip
-          ditto -c -k --keepParent Standalone ../../../package/Swell-Reverb-macOS-Standalone.zip
       - name: Package Windows binaries
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path package -Force
-          Compress-Archive -Path 'build/SwellReverb_artefacts/Release/VST3/*.vst3', 'build/SwellReverb_artefacts/Release/Standalone/*.exe' -DestinationPath 'package/Swell-Reverb-Windows.zip'
+          Compress-Archive -Path 'build/SwellReverb_artefacts/Release/VST3/*.vst3' -DestinationPath 'package/Swell-Reverb-Windows.zip'
       - uses: actions/upload-artifact@v4
         with:
           name: Swell-Reverb-${{ runner.os }}
