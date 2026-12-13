@@ -1,4 +1,4 @@
-# Swell Reverb — Vintage Reverb 0.1.0
+# Swell Reverb — Vintage Reverb 0.3.0
 
 Une réverbération algorithmique stéréo, avec la façade noir et blanc et les joues en bois de la gamme Swell.
 Les commandes et le fonctionnement suivent ceux d'une reverb de studio de type « programme + réglages avancés » :

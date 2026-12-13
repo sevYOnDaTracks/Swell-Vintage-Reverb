@@ -1,10 +1,26 @@
 #include "PluginEditor.h"
+#include "SwellLang.h"
+
+using swell::tr;
 #include "BinaryData.h"
+#include "VintageUI.h"
 
 namespace {
-const juce::Colour ink { 0xfff2f2f2 }, dim { 0xff9c9c9c }, muted { 0xff6a6a6a }, well { 0xff0f0f10 }, lineDark { 0xff0b0b0c };
-constexpr float X0 = 34; // left edge of the metal face (after the wooden cheek)
-
+const juce::Colour ink { 0xfff4f4f2 }, dim { 0xffa6a6a6 }, muted { 0xff6a6a6a }, well { 0xff0f0f10 }, lineDark { 0xff0b0b0c };
+const juce::Image& faceplate() {
+    static const auto face = juce::ImageFileFormat::loadFrom(BinaryData::vintagereverb_png, BinaryData::vintagereverb_pngSize);
+    return face;
+}
+juce::Rectangle<int> panelRect(int x, int y, int w, int h) {
+    return juce::Rectangle<float>(x, y, w, h).transformedBy(
+        juce::AffineTransform::scale(Panel::W / 1774.f, Panel::H / 887.f)).toNearestInt();
+}
+// Recessed readouts mask the printed example values beneath the controls.
+void readoutWell(juce::Graphics& g, juce::Rectangle<float> dest) {
+    juce::ColourGradient well(juce::Colour(0xff161411), 0, dest.getY(),
+                              juce::Colour(0xff28231d), 0, dest.getBottom(), false);
+    g.setGradientFill(well); g.fillRoundedRectangle(dest, 2);
+}
 juce::Font uiFont(float size, bool bold = false, float kerning = 0) {
 #if JUCE_WINDOWS
     const char* face = "Segoe UI";
@@ -24,14 +40,6 @@ juce::String mixText(float m) {
     float d = juce::Decibels::gainToDecibels(std::min(1.f, 2 * (1 - m)), -60.f), w = juce::Decibels::gainToDecibels(std::min(1.f, 2 * m), -60.f);
     return db(d) + " / " + db(w) + " dB";
 }
-void screw(juce::Graphics& g, float cx, float cy) {
-    juce::ColourGradient grad(juce::Colour(0xff8d8d8d), cx - 2, cy - 2, juce::Colour(0xff3a3a3a), cx + 4, cy + 4, true);
-    g.setColour(juce::Colours::black.withAlpha(.6f)); g.fillEllipse(cx - 5.5f, cy - 4.5f, 11, 11);
-    g.setGradientFill(grad); g.fillEllipse(cx - 5.5f, cy - 5.5f, 11, 11);
-    g.setColour(juce::Colour(0xff222222));
-    juce::Path slot; slot.addRectangle(-4.f, -1.f, 8.f, 2.f);
-    g.fillPath(slot, juce::AffineTransform::rotation(.6f).translated(cx, cy));
-}
 }
 
 //============================================================================== Look
@@ -44,38 +52,23 @@ ReverbLook::ReverbLook() {
 }
 
 void ReverbLook::drawRotarySlider(juce::Graphics& g, int x, int y, int w, int h, float pos, float start, float end, juce::Slider& s) {
-    const bool small = s.getProperties()["small"];
-    const bool bipolar = s.getProperties()["bipolar"];
-    auto r = juce::Rectangle<float>((float) x, (float) y, (float) w, (float) h);
-    float size = std::min(r.getWidth(), r.getHeight());
-    auto c = r.getCentre();
-    float arcR = size / 2 - 3, bodyR = arcR - (small ? 5.f : 7.f), thick = small ? 3.f : 4.f;
-    float angle = start + pos * (end - start), from = bipolar ? (start + end) / 2 : start;
-
-    juce::Path track; track.addCentredArc(c.x, c.y, arcR, arcR, 0, start, end, true);
-    g.setColour(well); g.strokePath(track, juce::PathStrokeType(thick, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    if (std::abs(angle - from) > .01f) {
-        juce::Path arc; arc.addCentredArc(c.x, c.y, arcR, arcR, 0, std::min(from, angle), std::max(from, angle), true);
-        g.setColour(ink.withAlpha(.13f)); g.strokePath(arc, juce::PathStrokeType(thick + 5, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        g.setColour(ink); g.strokePath(arc, juce::PathStrokeType(thick, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    }
-    g.setColour(juce::Colours::black.withAlpha(.6f)); g.fillEllipse(c.x - bodyR, c.y - bodyR + 2.5f, bodyR * 2, bodyR * 2);
-    juce::ColourGradient body(juce::Colour(0xff4c4c4d), c.x - bodyR * .3f, c.y - bodyR * .55f, juce::Colour(0xff0c0c0c), c.x + bodyR * .6f, c.y + bodyR, true);
-    body.addColour(.55, juce::Colour(0xff212122));
-    g.setGradientFill(body); g.fillEllipse(c.x - bodyR, c.y - bodyR, bodyR * 2, bodyR * 2);
-    g.setColour(juce::Colour(0xff050505)); g.drawEllipse(c.x - bodyR, c.y - bodyR, bodyR * 2, bodyR * 2, 1);
-    auto at = [&](float rr) { return juce::Point<float>(c.x + rr * std::sin(angle), c.y - rr * std::cos(angle)); };
-    g.setColour(ink); g.drawLine(juce::Line<float>(at(bodyR * .35f), at(bodyR - 3)), small ? 2.2f : 3.f);
+    const auto bounds = juce::Rectangle<float>(x, y, w, h);
+    juce::Path clip;
+    clip.addEllipse(bounds);
+    g.reduceClipRegion(clip);
+    g.addTransform(juce::AffineTransform::rotation(start + pos * (end - start) - .05f,
+                                                   bounds.getCentreX(), bounds.getCentreY()));
+    static const auto knob = faceplate().getClippedImage({127, 168, 199, 199});
+    g.drawImage(knob, bounds);
 }
 
 void ReverbLook::drawLinearSlider(juce::Graphics& g, int x, int y, int w, int h, float pos, float, float, juce::Slider::SliderStyle, juce::Slider&) {
-    float cy = (float) y + (float) h / 2;
-    auto track = juce::Rectangle<float>((float) x, cy - 2, (float) w, 4);
-    g.setColour(well); g.fillRoundedRectangle(track, 2);
-    g.setColour(ink); g.fillRoundedRectangle(track.withRight(pos), 2);
-    g.setColour(juce::Colours::black.withAlpha(.6f)); g.fillEllipse(pos - 7, cy - 6, 14, 14);
-    juce::ColourGradient thumb(juce::Colours::white, pos - 3, cy - 4, juce::Colour(0xff9a9a9a), pos + 5, cy + 6, true);
-    g.setGradientFill(thumb); g.fillEllipse(pos - 7, cy - 7, 14, 14);
+    float cy = y + h * .5f;
+    auto track = juce::Rectangle<float>((float)x, cy - 4, (float)w, 8);
+    g.setColour(juce::Colour(0xff161410)); g.fillRoundedRectangle(track, 4);
+    g.setColour(vui::cream); g.fillRoundedRectangle(track.reduced(2).withRight(std::max(pos, track.getX()+2)), 2);
+    static const auto cap = faceplate().getClippedImage({685,408,44,41});
+    g.drawImage(cap, juce::Rectangle<float>(pos-13, cy-12, 26, 24));
 }
 
 //============================================================================== Knob
@@ -92,16 +85,16 @@ Knob::Knob(ReverbProcessor& p, const char* id, juce::String l, std::function<juc
     attach = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(p.state, id, slider);
     if (auto* param = p.state.getParameter(id)) slider.setDoubleClickReturnValue(true, param->convertFrom0to1(param->getDefaultValue()));
 }
-void Knob::resized() {
-    auto r = getLocalBounds().reduced(0, 0);
-    r.removeFromTop(small ? 18 : 22); r.removeFromBottom(small ? 18 : 20);
-    int s = std::min(r.getWidth(), r.getHeight());
-    slider.setBounds(r.withSizeKeepingCentre(s, s));
+void Knob::place(juce::Rectangle<int> dial, juce::Rectangle<int> value) {
+    auto bounds = dial.getUnion(value);
+    setBounds(bounds);
+    slider.setBounds(dial - bounds.getPosition());
+    readout = value - bounds.getPosition();
 }
 void Knob::paint(juce::Graphics& g) {
-    auto r = getLocalBounds().toFloat();
-    drawLabel(g, label, r.removeFromTop(small ? 18.f : 22.f), small ? 12.5f : 15.f, ink);
-    drawLabel(g, format((float) slider.getValue()), r.removeFromBottom(small ? 18.f : 20.f), small ? 12 : 13, ink.withAlpha(.92f));
+    auto r = readout.toFloat();
+    readoutWell(g, r);
+    drawLabel(g, format((float)slider.getValue()), r, small ? 12.8f : 14.f, vui::cream);
 }
 
 //============================================================================== HSlider
@@ -115,23 +108,16 @@ HSlider::HSlider(ReverbProcessor& p, const char* id, juce::String l, std::functi
 }
 void HSlider::resized() { slider.setBounds(getLocalBounds().withTrimmedTop(18).reduced(0, 2)); }
 void HSlider::paint(juce::Graphics& g) {
-    auto r = getLocalBounds().toFloat().removeFromTop(16);
-    drawLabel(g, label, r, 11.5f, dim, juce::Justification::centredLeft, .12f);
-    drawLabel(g, format((float) slider.getValue()), r, 11.5f, ink, juce::Justification::centredRight);
+    readoutWell(g, getLocalBounds().toFloat());
+    auto r = getLocalBounds().toFloat().reduced(5, 1).removeFromTop(16);
+    drawLabel(g, label, r, 12.f, vui::cream, juce::Justification::centredLeft, .06f);
+    drawLabel(g, format((float) slider.getValue()), r, 12.f, vui::cream, juce::Justification::centredRight);
 }
 
 //============================================================================== PresetBox
-void PresetBox::paint(juce::Graphics& g) {
-    auto r = getLocalBounds().toFloat().reduced(.5f);
-    g.setColour(juce::Colours::white.withAlpha(.05f)); g.drawRoundedRectangle(r.translated(0, 1), 4, 1);
-    g.setColour(juce::Colour(0xff0c0c0d)); g.fillRoundedRectangle(r, 4);
-    g.setColour(juce::Colours::black); g.drawRoundedRectangle(r, 4, 1);
-    juce::ColourGradient inner(juce::Colours::black.withAlpha(.7f), 0, r.getY(), juce::Colours::transparentBlack, 0, r.getY() + 7, false);
-    g.setGradientFill(inner); g.fillRoundedRectangle(r.reduced(1), 4);
-    drawLabel(g, juce::CharPointer_UTF8("\xe2\x80\xb9"), r.withWidth(34), 20, ink.withAlpha(.8f));
-    drawLabel(g, juce::CharPointer_UTF8("\xe2\x80\xba"), r.withTrimmedLeft(r.getWidth() - 34), 20, ink.withAlpha(.8f));
-    drawLabel(g, label, r.reduced(34, 0), 15.5f, ink);
-}
+void PresetBox::paint(juce::Graphics& g) { auto r = getLocalBounds().toFloat().reduced(49, 8);
+    g.setColour(juce::Colour(0xff2c1b0b)); g.fillRect(r);
+    drawLabel(g, label, r, 16, juce::Colour(0xffffcb76)); }
 void PresetBox::mouseDown(const juce::MouseEvent& e) {
     if (e.x < 34) { if (onPrev) onPrev(); }
     else if (e.x > getWidth() - 34) { if (onNext) onNext(); }
@@ -140,75 +126,35 @@ void PresetBox::mouseDown(const juce::MouseEvent& e) {
 
 //============================================================================== Meters
 void Meters::paint(juce::Graphics& g) {
-    static const char* names[5] { "INPUT", "OUTPUT", "EARLY", "LATE", "VLF" };
-    constexpr int leds = 20;
-    const float ledW = 9, gap = 4, x0 = 74, rowH = 22;
-    auto ledDb = [](int k) { return -60.f + (float) k * 3.15f; };
-    float y = 4;
+    // Each row covers the printed LED cells. Labels and dB ticks belong to the faceplate.
+    constexpr int rowY[] {0, 34, 97, 135, 172};
+    const float scale = getWidth() / 417.f;
     for (int row = 0; row < 5; ++row) {
-        if (row == 2) {
-            const float marks[7] { -60, -48, -36, -24, -12, -6, 0 };
-            for (float m : marks) {
-                float k = (m + 60) / 3.15f;
-                drawLabel(g, juce::String((int) m), { x0 + k * (ledW + gap) - 10, y, ledW + 20, 14 }, 10, muted);
-            }
-            y += 16;
+        auto strip = juce::Rectangle<float>(0, rowY[row]*scale, (float)getWidth(), 19*scale);
+        g.setColour(juce::Colour(0xff141210)); g.fillRect(strip);
+        for (int led = 0; led < 20; ++led) {
+            auto cell = juce::Rectangle<float>((5+led*20.4f)*scale, strip.getY()+4*scale, 15*scale, 10*scale);
+            vui::led(g, cell, led/19.f, level[(size_t)row] >= -60 + led*(60.f/19));
         }
-        drawLabel(g, names[row], { 0, y, x0 - 10, rowH }, 11, dim, juce::Justification::centredRight, .12f);
-        for (int k = 0; k < leds; ++k) {
-            auto led = juce::Rectangle<float>(x0 + (float) k * (ledW + gap), y + 6, ledW, 10);
-            bool on = level[(size_t) row] >= ledDb(k);
-            if (on) {
-                g.setColour(ink.withAlpha(.18f)); g.fillRoundedRectangle(led.expanded(2), 3);
-                g.setColour(ink); g.fillRoundedRectangle(led, 1.5f);
-            } else {
-                g.setColour(juce::Colour(0xff1d1d1e)); g.fillRoundedRectangle(led, 1.5f);
-                g.setColour(juce::Colours::black.withAlpha(.6f)); g.drawRoundedRectangle(led, 1.5f, 1);
-            }
-        }
-        y += rowH;
     }
 }
 
 //============================================================================== Icons and tabs
 void IconButton::paint(juce::Graphics& g) {
-    auto r = getLocalBounds().toFloat().reduced(2);
-    float s = r.getWidth() / 24.f;
-    juce::Path p;
-    auto P = [&](float x, float y) { return juce::Point<float>(r.getX() + x * s, r.getY() + y * s); };
-    switch (kind) {
-        case Save:
-            p.startNewSubPath(P(5, 4)); p.lineTo(P(16, 4)); p.lineTo(P(19, 7)); p.lineTo(P(19, 20)); p.lineTo(P(5, 20)); p.closeSubPath();
-            p.startNewSubPath(P(8, 4)); p.lineTo(P(8, 9)); p.lineTo(P(15, 9)); p.lineTo(P(15, 4));
-            p.startNewSubPath(P(8, 20)); p.lineTo(P(8, 14)); p.lineTo(P(16, 14)); p.lineTo(P(16, 20));
-            break;
-        case Folder:
-            p.startNewSubPath(P(3, 7)); p.lineTo(P(9, 7)); p.lineTo(P(11, 9)); p.lineTo(P(21, 9)); p.lineTo(P(21, 19)); p.lineTo(P(3, 19)); p.closeSubPath();
-            break;
-        case Settings:
-            p.addEllipse(r.getCentreX() - 3 * s, r.getCentreY() - 3 * s, 6 * s, 6 * s);
-            for (int i = 0; i < 8; ++i) {
-                float a = (float) i * juce::MathConstants<float>::pi / 4, c = std::cos(a), sn = std::sin(a);
-                p.startNewSubPath(P(12 + 6 * c, 12 + 6 * sn)); p.lineTo(P(12 + 9.5f * c, 12 + 9.5f * sn));
-            }
-            break;
-        case Help:
-            p.addEllipse(P(3, 3).x, P(3, 3).y, 18 * s, 18 * s);
-            p.startNewSubPath(P(9.5f, 9.5f)); p.cubicTo(P(9.5f, 6.5f), P(14.5f, 6.5f), P(14.5f, 9.5f)); p.cubicTo(P(14.5f, 11.5f), P(12, 11.5f), P(12, 14));
-            p.addEllipse(P(11.3f, 16.6f).x, P(11.3f, 16.6f).y, 1.4f * s, 1.4f * s);
-            break;
+    if (isMouseOver()) {
+        g.setColour(vui::cream.withAlpha(.12f));
+        g.fillRoundedRectangle(getLocalBounds().toFloat(), 3);
     }
-    g.setColour(isMouseOver() ? ink : dim);
-    g.strokePath(p, juce::PathStrokeType(1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 }
 
 void TabLabel::paint(juce::Graphics& g) {
-    auto r = getLocalBounds().toFloat();
-    drawLabel(g, name, r, 12.5f, active ? ink : muted, juce::Justification::centredLeft, .2f);
-    if (active) {
-        float w = uiFont(12.5f, false, .2f).getStringWidthFloat(name);
-        g.setColour(ink); g.fillRect(0.f, r.getBottom() - 2, w, 2.f);
-    }
+    auto r = getLocalBounds().toFloat().reduced(1, 0).withTrimmedTop(3);
+    juce::Path tab; tab.addRoundedRectangle(r.getX(), r.getY(), r.getWidth(), r.getHeight() + 4, 5, 5, true, true, false, false);
+    g.setColour(juce::Colours::black.withAlpha(.6f)); g.fillPath(tab, juce::AffineTransform::translation(0, -1));
+    juce::ColourGradient grad(juce::Colour(active ? 0xff3a3833 : 0xff1e1d20), 0, r.getY(), juce::Colour(active ? 0xff232220 : 0xff141316), 0, r.getBottom(), false);
+    g.setGradientFill(grad); g.fillPath(tab);
+    g.setColour(active ? vui::cream.withAlpha(.35f) : juce::Colours::white.withAlpha(.05f)); g.strokePath(tab, juce::PathStrokeType(1));
+    drawLabel(g, name, r, 12.5f, active ? ink : muted, juce::Justification::centred, .16f, active);
 }
 
 //============================================================================== EQ
@@ -226,7 +172,7 @@ int EqDisplay::bandAt(juce::Point<float> p) const {
 }
 void EqDisplay::paint(juce::Graphics& g) {
     auto r = getLocalBounds().toFloat();
-    g.setColour(juce::Colours::black.withAlpha(.25f)); g.fillRoundedRectangle(r, 5);
+    g.setColour(juce::Colour(0xff1a1918)); g.fillRoundedRectangle(r, 5);
     g.setColour(juce::Colours::black); g.drawRoundedRectangle(r.reduced(.5f), 5, 1);
     g.setColour(juce::Colour(0xff262627));
     for (float f : { 50.f, 100.f, 200.f, 500.f, 1000.f, 2000.f, 5000.f, 10000.f }) g.drawVerticalLine((int) xOf(f), 6, r.getBottom() - 6);
@@ -248,7 +194,7 @@ void EqDisplay::paint(juce::Graphics& g) {
     g.setColour(ink.withAlpha(.07f)); g.fillPath(fill);
     g.setColour(ink.withAlpha(.15f)); g.strokePath(curve, juce::PathStrokeType(6));
     g.setColour(ink); g.strokePath(curve, juce::PathStrokeType(2));
-    static const char* names[4] { "LOW", "MID 1", "MID 2", "HIGH" };
+    static const juce::StringArray names = tr({ { "LOW", "LOW", "GRAVES" }, { "MID 1", "MID 1", "MEDIOS 1" }, { "MID 2", "MID 2", "MEDIOS 2" }, { "HIGH", "HIGH", "AGUDOS" } });
     for (int b = 0; b < 4; ++b) {
         float x = xOf(params.eqFreq[(size_t) b]), y = yOf(params.eqGain[(size_t) b]);
         g.setColour(juce::Colours::black.withAlpha(.6f)); g.fillEllipse(x - 7, y - 6, 14, 14);
@@ -286,26 +232,25 @@ void EqDisplay::mouseDoubleClick(const juce::MouseEvent& e) { int b = bandAt(e.p
 //============================================================================== Panel
 Panel::Panel(ReverbProcessor& p) : proc(p), eq(p) {
     setLookAndFeel(&look);
-    logo = juce::ImageCache::getFromMemory(BinaryData::swellmark_png, BinaryData::swellmark_pngSize);
-    renderTextures();
-    auto knob = [&](std::vector<std::unique_ptr<Knob>>& list, const char* id, const char* name, std::function<juce::String(float)> f, bool small) {
+
+    auto knob = [&](std::vector<std::unique_ptr<Knob>>& list, const char* id, const juce::String& name, std::function<juce::String(float)> f, bool small) {
         list.push_back(std::make_unique<Knob>(p, id, name, std::move(f), small));
         addAndMakeVisible(*list.back());
     };
-    knob(mainKnobs, "decay", "Decay Time", [](float v) { return fixed(v, 2) + " sec"; }, false);
-    knob(mainKnobs, "mix", "Mix", mixText, false);
-    knob(mainKnobs, "gain", "Gain", [](float v) { return fixed(v, 1) + " dB"; }, true);
-    knob(advKnobs, "pattern", "Pattern", [](float v) { return "Set " + juce::String(juce::roundToInt(v)); }, true);
-    knob(advKnobs, "predelay", "Time", [](float v) { return juce::String(juce::roundToInt(v)) + " ms"; }, true);
-    knob(advKnobs, "delayTime", "Time", [](float v) { return juce::String(juce::roundToInt(v)) + " ms"; }, true);
-    knob(advKnobs, "delayLevel", "Level", [](float v) { return v < .05f ? juce::String("Off") : juce::String(juce::roundToInt(v)) + " %"; }, true);
-    knob(advKnobs, "rollRef", "Reflections", hz, true);
+    knob(mainKnobs, "decay", tr("Decay Time", "Decay Time", "Tiempo de decay"), [](float v) { return fixed(v, 2) + " sec"; }, false);
+    knob(mainKnobs, "mix", tr("Mix", "Mix", "Mezcla"), mixText, false);
+    knob(mainKnobs, "gain", tr("Gain", "Gain", "Ganancia"), [](float v) { return fixed(v, 1) + " dB"; }, true);
+    knob(advKnobs, "pattern", tr("Pattern", "Pattern", "Patrón"), [](float v) { return "Set " + juce::String(juce::roundToInt(v)); }, true);
+    knob(advKnobs, "predelay", tr("Time", "Time", "Tiempo"), [](float v) { return juce::String(juce::roundToInt(v)) + " ms"; }, true);
+    knob(advKnobs, "delayTime", tr("Time", "Time", "Tiempo"), [](float v) { return juce::String(juce::roundToInt(v)) + " ms"; }, true);
+    knob(advKnobs, "delayLevel", tr("Level", "Level", "Nivel"), [](float v) { return v < .05f ? juce::String("Off") : juce::String(juce::roundToInt(v)) + " %"; }, true);
+    knob(advKnobs, "rollRef", tr("Reflections", "Reflections", "Reflexiones"), hz, true);
     knob(advKnobs, "rollRev", "Reverb", hz, true);
-    knob(advKnobs, "lowFreq", "Low Freq", hz, true);
-    knob(advKnobs, "lowMul", "Multiplier", [](float v) { return fixed(v, 2) + "x"; }, true);
-    knob(advKnobs, "highFreq", "High Freq", hz, true);
-    knob(advKnobs, "highMul", "Multiplier", [](float v) { return fixed(v, 2) + "x"; }, true);
-    vlf = std::make_unique<HSlider>(p, "vlf", "VERY LOW FREQ REVERB", [](float v) { return fixed(v, 1) + " dB"; });
+    knob(advKnobs, "lowFreq", tr("Low Freq", "Low Freq", "Frec. graves"), hz, true);
+    knob(advKnobs, "lowMul", tr("Multiplier", "Multiplier", "Multiplicador"), [](float v) { return fixed(v, 2) + "x"; }, true);
+    knob(advKnobs, "highFreq", tr("High Freq", "High Freq", "Frec. agudos"), hz, true);
+    knob(advKnobs, "highMul", tr("Multiplier", "Multiplier", "Multiplicador"), [](float v) { return fixed(v, 2) + "x"; }, true);
+    vlf = std::make_unique<HSlider>(p, "vlf", tr("VERY LOW FREQ REVERB", "VERY LOW FREQ REVERB", "REVERB GRAVES (VLF)"), [](float v) { return fixed(v, 1) + " dB"; });
     earlyLate = std::make_unique<HSlider>(p, "earlyLate", "EARLY / LATE", [](float v) {
         if (v > .985f) return juce::String("Max Late");
         if (v < .015f) return juce::String("Max Early");
@@ -316,12 +261,18 @@ Panel::Panel(ReverbProcessor& p) : proc(p), eq(p) {
     addChildComponent(eq);
     categoryBox.onPrev = [this] { stepCategory(-1); }; categoryBox.onNext = [this] { stepCategory(1); }; categoryBox.onMenu = [this] { categoryMenu(); };
     programBox.onPrev = [this] { stepProgram(-1); }; programBox.onNext = [this] { stepProgram(1); }; programBox.onMenu = [this] { programMenu(); };
-    advTab.name = "ADVANCED CONTROLS"; eqTab.name = "MASTER EQUALISER";
+    advTab.name = tr("ADVANCED CONTROLS", "ADVANCED CONTROLS", "CONTROLES AVANZADOS");
+    eqTab.name = tr("MASTER EQUALISER", "MASTER EQUALISER", "ECUALIZADOR MASTER");
     advTab.onClick = [this] { showTab(false); }; eqTab.onClick = [this] { showTab(true); };
     save.onClick = [this] { savePreset(); }; folder.onClick = [this] { folderMenu(); }; settings.onClick = [this] { settingsMenu(); };
     help.onClick = [] {
         juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::NoIcon, "Swell Reverb",
-            "Vintage Reverb - version 0.1\nSwell Audio, by @sevyondatracks\n\nDouble-clic sur un bouton : valeur par defaut.\nShift + glisser : reglage fin.\nLes presets ne touchent jamais au Mix ni au Gain.");
+            tr("Vintage Reverb - version " JucePlugin_VersionString "\nSwell Audio, by @sevyondatracks\n\n"
+               "Double-click a knob: default value.\nShift + drag: fine adjustment.\nPresets never change the Mix or the Gain.",
+               "Vintage Reverb - version " JucePlugin_VersionString "\nSwell Audio, by @sevyondatracks\n\n"
+               "Double-clic sur un bouton : valeur par défaut.\nShift + glisser : réglage fin.\nLes presets ne touchent jamais au Mix ni au Gain.",
+               "Vintage Reverb - versión " JucePlugin_VersionString "\nSwell Audio, por @sevyondatracks\n\n"
+               "Doble clic en una perilla: valor por defecto.\nShift + arrastrar: ajuste fino.\nLos presets nunca cambian el Mix ni la ganancia."));
     };
     showTab(false);
     refreshNames();
@@ -330,106 +281,33 @@ Panel::Panel(ReverbProcessor& p) : proc(p), eq(p) {
 }
 Panel::~Panel() { setLookAndFeel(nullptr); }
 
-void Panel::renderTextures() {
-    auto makeWood = [](int seed) {
-        juce::Image img(juce::Image::ARGB, 34, H, true);
-        juce::Graphics g(img);
-        juce::ColourGradient base(juce::Colour(0xff7a4524), 0, 0, juce::Colour(0xff683820), 0, (float) H, false);
-        base.addColour(.3, juce::Colour(0xff5e3219)); base.addColour(.55, juce::Colour(0xff6f3d1f)); base.addColour(.8, juce::Colour(0xff4f2913));
-        g.setGradientFill(base); g.fillAll();
-        juce::Random r(seed);
-        for (int i = 0; i < 70; ++i) {
-            float x = r.nextFloat() * 34;
-            juce::Path p; p.startNewSubPath(x, 0);
-            for (int y = 16; y <= H + 16; y += 16) { x += (r.nextFloat() - .5f) * 1.3f; p.lineTo(x, (float) y); }
-            bool light = r.nextFloat() < .25f;
-            g.setColour((light ? juce::Colour(0xffffc890) : juce::Colour(0xff1e0c04)).withAlpha(light ? .05f + r.nextFloat() * .06f : .08f + r.nextFloat() * .22f));
-            g.strokePath(p, juce::PathStrokeType(.4f + r.nextFloat() * 1.6f));
-        }
-        for (int k = 0; k < 2; ++k) {
-            float cy = (float) H * (.25f + .45f * (float) k) + r.nextFloat() * 40;
-            juce::ColourGradient knot(juce::Colour(0xff1e0c04).withAlpha(.35f), 16, cy, juce::Colours::transparentBlack, 34, cy, true);
-            g.setGradientFill(knot); g.fillEllipse(-4, cy - 40, 42, 80);
-        }
-        juce::ColourGradient edge(juce::Colours::black.withAlpha(.45f), 0, 0, juce::Colours::black.withAlpha(.5f), 34, 0, false);
-        edge.addColour(.18, juce::Colours::transparentBlack); edge.addColour(.5, juce::Colours::white.withAlpha(.06f)); edge.addColour(.82, juce::Colours::transparentBlack);
-        g.setGradientFill(edge); g.fillAll();
-        return img;
-    };
-    woodL = makeWood(7); woodR = makeWood(19);
-    metal = juce::Image(juce::Image::RGB, 1000, H, true);
-    juce::Graphics g(metal);
-    juce::ColourGradient grad(juce::Colour(0xff2a2a2b), 0, 0, juce::Colour(0xff171718), 0, (float) H, false);
-    grad.addColour(.6, juce::Colour(0xff202021));
-    g.setGradientFill(grad); g.fillAll();
-    juce::Random r(3);
-    for (int x = 0; x < 1000; ++x) {
-        g.setColour((r.nextBool() ? juce::Colours::white : juce::Colours::black).withAlpha(r.nextFloat() * .035f));
-        g.drawVerticalLine(x, 0, (float) H);
-    }
-}
-
 void Panel::resized() {
-    mainKnobs[0]->setBounds((int) X0 + 30, 66, 132, 182);
-    mainKnobs[1]->setBounds((int) X0 + 168, 78, 88, 136);
-    mainKnobs[2]->setBounds((int) X0 + 258, 78, 66, 114);
-    categoryBox.setBounds((int) X0 + 356, 100, 250, 40);
-    programBox.setBounds((int) X0 + 356, 152, 250, 40);
-    meters.setBounds((int) X0 + 636, 76, 340, 150);
-    vlf->setBounds((int) X0 + 185, 244, 260, 40);
-    earlyLate->setBounds((int) X0 + 515, 244, 260, 40);
-    advTab.setBounds((int) X0 + 36, 296, 200, 34);
-    eqTab.setBounds((int) X0 + 1000 - 36 - 150, 296, 150, 34);
-    int x = (int) X0 + 1000 - 32;
-    for (auto* b : { &help, &settings, &folder, &save }) { x -= 30; b->setBounds(x, 18, 22, 22); }
-    // Advanced groups: weights 1,1,2,2,4 across the face.
-    const int weights[5] { 1, 1, 2, 2, 4 }, counts[5] { 1, 1, 2, 2, 4 };
-    float unit = (948 - 40) / 10.f, gx = X0 + 26;
-    int k = 0;
-    for (int gi = 0; gi < 5; ++gi) {
-        float gw = unit * (float) weights[gi];
-        float kw = (gw - 12) / (float) counts[gi];
-        for (int j = 0; j < counts[gi]; ++j) advKnobs[(size_t) k++]->setBounds(juce::roundToInt(gx + 6 + kw * (float) j), 372, juce::roundToInt(kw), 118);
-        gx += gw + 10;
+    // Positions follow the original photographed dial and readout centres.
+    mainKnobs[0]->place(panelRect(126,166,202,202), panelRect(156,379,160,39));
+    mainKnobs[1]->place(panelRect(387,180,109,109), panelRect(365,311,155,33));
+    mainKnobs[2]->place(panelRect(533,178,101,101), panelRect(530,295,105,34));
+    constexpr int centres[]{186,379,551,694,861,1010,1174,1315,1464,1610};
+    for (size_t i=0; i<advKnobs.size(); ++i) {
+        int x = centres[i];
+        advKnobs[i]->place(panelRect(x-56,637,112,112), panelRect(x-60,766,120,36));
     }
-    eq.setBounds((int) X0 + 26, 342, 948, 154);
+    categoryBox.setBounds(panelRect(681,161,430,77));
+    programBox.setBounds(panelRect(681,252,430,77));
+    meters.setBounds(panelRect(1255,144,417,193));
+    vlf->setBounds(panelRect(402,377,467,79));
+    earlyLate->setBounds(panelRect(971,377,491,79));
+    advTab.setBounds(panelRect(105,479,338,54));
+    eqTab.setBounds(panelRect(443,479,323,54));
+    eq.setBounds(panelRect(77,531,1623,299));
+    int x=1406;
+    for (auto* button : { &save, &folder, &settings, &help }) {
+        button->setBounds(panelRect(x,23,60,61));
+        x+=65;
+    }
 }
 
 void Panel::paint(juce::Graphics& g) {
-    g.drawImageAt(woodL, 0, 0); g.drawImageAt(woodR, (int) X0 + 1000, 0);
-    g.drawImageAt(metal, (int) X0, 0);
-    auto face = juce::Rectangle<float>(X0, 0, 1000, (float) H);
-    // Top bar.
-    g.setColour(juce::Colours::black.withAlpha(.18f)); g.fillRect(face.withHeight(58));
-    g.setColour(lineDark); g.drawHorizontalLine(58, X0, X0 + 1000);
-    g.setColour(juce::Colours::white.withAlpha(.04f)); g.drawHorizontalLine(59, X0, X0 + 1000);
-    g.setColour(ink);
-    g.drawImageWithin(logo, (int) X0 + 26, 13, 34, 32, juce::RectanglePlacement::centred, true);
-    drawLabel(g, "swell", { X0 + 66, 9, 120, 28 }, 25, ink, juce::Justification::centredLeft);
-    drawLabel(g, "AUDIO", { X0 + 68, 35, 120, 12 }, 8.5f, dim, juce::Justification::centredLeft, .55f);
-    drawLabel(g, "VINTAGE REVERB", { X0 + 300, 18, 400, 22 }, 13, dim, juce::Justification::centred, .5f);
-    // Tabs and advanced area.
-    g.setColour(juce::Colours::black.withAlpha(.25f)); g.fillRect(X0, 296.f, 1000.f, 34.f);
-    g.setColour(lineDark); g.drawHorizontalLine(296, X0, X0 + 1000);
-    g.setColour(juce::Colours::white.withAlpha(.04f)); g.drawHorizontalLine(297, X0, X0 + 1000);
-    g.setColour(juce::Colours::black.withAlpha(.28f)); g.fillRect(X0, 330.f, 1000.f, (float) H - 330);
-    if (!showEq) {
-        static const char* heads[5] { "REFLECTIONS", "PRE-DELAY", "DELAY", "ROLL-OFF", "FREQUENCY DEPENDENT DECAY TIME" };
-        const int weights[5] { 1, 1, 2, 2, 4 };
-        float unit = (948 - 40) / 10.f, gx = X0 + 26;
-        for (int gi = 0; gi < 5; ++gi) {
-            auto r = juce::Rectangle<float>(gx, 342, unit * (float) weights[gi], 154);
-            g.setColour(juce::Colours::black.withAlpha(.18f)); g.fillRoundedRectangle(r, 5);
-            g.setColour(juce::Colours::white.withAlpha(.04f)); g.drawRoundedRectangle(r.translated(0, 1), 5, 1);
-            g.setColour(juce::Colours::black); g.drawRoundedRectangle(r.reduced(.5f), 5, 1);
-            drawLabel(g, heads[gi], r.withHeight(26).reduced(4, 0), 11.5f, dim, juce::Justification::centred, .16f);
-            g.setColour(juce::Colours::black); g.drawHorizontalLine((int) r.getY() + 26, r.getX() + 8, r.getRight() - 8);
-            g.setColour(juce::Colours::white.withAlpha(.04f)); g.drawHorizontalLine((int) r.getY() + 27, r.getX() + 8, r.getRight() - 8);
-            gx += r.getWidth() + 10;
-        }
-    }
-    g.setColour(juce::Colours::black); g.drawRect(face, 1);
-    for (auto pt : { juce::Point<float>(X0 + 12, 12), { X0 + 988, 12 }, { X0 + 12, (float) H - 12 }, { X0 + 988, (float) H - 12 } }) screw(g, pt.x, pt.y);
+    g.drawImage(faceplate(), getLocalBounds().toFloat());
 }
 
 void Panel::timerCallback() {
@@ -449,7 +327,7 @@ void Panel::refreshNames() {
     juce::String cat = categories[(size_t) categoryOf(prog)];
     juce::String name = proc.userPresetName.isNotEmpty() ? proc.userPresetName
                                                           : juce::String(positionInCategory(prog) + 1).paddedLeft('0', 2) + " " + programs[(size_t) prog].name;
-    if (proc.userPresetName.isNotEmpty()) cat = "User";
+    if (proc.userPresetName.isNotEmpty()) cat = tr("User", "User", "Usuario");
     if (cat != categoryBox.label) { categoryBox.label = cat; categoryBox.repaint(); }
     if (name != programBox.label) { programBox.label = name; programBox.repaint(); }
 }
@@ -487,7 +365,8 @@ void Panel::programMenu() {
 }
 void Panel::savePreset() {
     auto folderPath = ReverbProcessor::userPresetFolder(); folderPath.createDirectory();
-    chooser = std::make_unique<juce::FileChooser>("Enregistrer le preset", folderPath.getChildFile("Mon preset.swellverb"), "*.swellverb");
+    chooser = std::make_unique<juce::FileChooser>(tr("Save preset", "Enregistrer le preset", "Guardar preset"),
+                                                  folderPath.getChildFile(tr("My preset", "Mon preset", "Mi preset") + ".swellverb"), "*.swellverb");
     chooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting, [this](const juce::FileChooser& fc) {
         auto f = fc.getResult();
         if (f == juce::File()) return;
@@ -499,16 +378,16 @@ void Panel::folderMenu() {
     auto files = dir.findChildFiles(juce::File::findFiles, false, "*.swellverb");
     files.sort();
     juce::PopupMenu m; m.setLookAndFeel(&look);
-    m.addSectionHeader("Mes presets");
-    if (files.isEmpty()) m.addItem(-1, "(aucun preset enregistre)", false);
+    m.addSectionHeader(tr("My presets", "Mes presets", "Mis presets"));
+    if (files.isEmpty()) m.addItem(-1, tr("(no saved presets)", "(aucun preset enregistré)", "(ningún preset guardado)"), false);
     for (int i = 0; i < files.size(); ++i) m.addItem(i + 1, files[i].getFileNameWithoutExtension(), true, files[i].getFileNameWithoutExtension() == proc.userPresetName);
     m.addSeparator();
-    m.addItem(1000, "Charger un fichier...");
-    m.addItem(1001, "Ouvrir le dossier des presets");
+    m.addItem(1000, tr("Load a file...", "Charger un fichier...", "Cargar un archivo..."));
+    m.addItem(1001, tr("Open presets folder", "Ouvrir le dossier des presets", "Abrir la carpeta de presets"));
     m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&folder), [this, files, dir](int r) {
         if (r > 0 && r <= files.size()) { proc.loadUserPreset(files[r - 1]); refreshNames(); }
         else if (r == 1000) {
-            chooser = std::make_unique<juce::FileChooser>("Charger un preset", dir, "*.swellverb");
+            chooser = std::make_unique<juce::FileChooser>(tr("Load a preset", "Charger un preset", "Cargar un preset"), dir, "*.swellverb");
             chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this](const juce::FileChooser& fc) {
                 if (fc.getResult().existsAsFile()) { proc.loadUserPreset(fc.getResult()); refreshNames(); }
             });
@@ -517,7 +396,7 @@ void Panel::folderMenu() {
 }
 void Panel::settingsMenu() {
     juce::PopupMenu m; m.setLookAndFeel(&look);
-    m.addSectionHeader("Taille de l'interface");
+    m.addSectionHeader(tr("Interface size", "Taille de l'interface", "Tamaño de la interfaz"));
     const float sizes[4] { .75f, 1.f, 1.25f, 1.5f };
     for (int i = 0; i < 4; ++i) m.addItem(i + 1, juce::String(juce::roundToInt(sizes[i] * 100)) + " %");
     m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&settings), [this, sizes](int r) { if (r > 0 && onScale) onScale(sizes[r - 1]); });
@@ -526,10 +405,20 @@ void Panel::settingsMenu() {
 //============================================================================== Editor
 ReverbEditor::ReverbEditor(ReverbProcessor& p) : AudioProcessorEditor(p), panel(p) {
     addAndMakeVisible(panel);
-    panel.onScale = [this](float s) { scale = s; setSize(juce::roundToInt(Panel::W * s), juce::roundToInt(Panel::H * s)); };
-    setSize(Panel::W, Panel::H);
+    juce::PropertiesFile::Options o;
+    o.applicationName = "Swell Reverb"; o.filenameSuffix = ".settings"; o.folderName = "Swell Audio"; o.osxLibrarySubFolder = "Application Support";
+    props = std::make_unique<juce::PropertiesFile>(o);
+    scale = juce::jlimit(.6f, 2.f, (float) props->getDoubleValue("scale", 1.0));
+    panel.onScale = [this](float s) { setSize(juce::roundToInt(Panel::W * s), juce::roundToInt(Panel::H * s)); };
+    setResizable(true, true);
+    setResizeLimits(juce::roundToInt(Panel::W * .6f), juce::roundToInt(Panel::H * .6f), Panel::W * 2, Panel::H * 2);
+    getConstrainer()->setFixedAspectRatio((double) Panel::W / Panel::H);
+    setSize(juce::roundToInt(Panel::W * scale), juce::roundToInt(Panel::H * scale));
+    ready = true;
 }
 void ReverbEditor::resized() {
+    scale = (float) getWidth() / (float) Panel::W;
     panel.setBounds(0, 0, Panel::W, Panel::H);
     panel.setTransform(juce::AffineTransform::scale(scale));
+    if (ready) { props->setValue("scale", (double) scale); props->saveIfNeeded(); }
 }

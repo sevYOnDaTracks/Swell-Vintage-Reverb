@@ -5,3 +5,6 @@ Windows/
 *.zip
 boutique/
 Demo/renders/
+dist-licence/
+build-mac/
+._*
